@@ -293,7 +293,8 @@ def fetch_equity_panel(yf, tickers, args, audit):
                     frame, origin = future.result()
                     frames[ticker] = frame
                     status[ticker] = {"origin": origin, "attempt": attempt,
-                                      "observations": {k:int(v) for k,v in frame.count().items()}}
+                                      "observations": {k:int(v) for k,v in frame.count().items()},
+                                      "checkpoint_sha256": sha256_file(key(ticker))}
                     errors.pop(ticker, None)
                 except Exception as exc:
                     errors[ticker] = f"{type(exc).__name__}: {exc}"
@@ -321,8 +322,13 @@ def fetch_equity_panel(yf, tickers, args, audit):
         direct = index_normalize(direct)
         compared = pd.concat([frames[verify]["Close"].rename("local"),direct["Close"].rename("direct")],axis=1).dropna()
         equal = bool(len(compared) and np.allclose(compared["local"],compared["direct"],rtol=1e-10,atol=1e-8))
-        audit["equity_download"]["auto_adjust_true_check"] = {"ticker":verify, "overlapping_observations":len(compared),
-                                                                               "matches":equal}
+        delta=(compared["local"]-compared["direct"]).abs()
+        relative=delta/compared["direct"].abs().replace(0,np.nan)
+        audit["equity_download"]["auto_adjust_true_check"] = {
+            "ticker":verify, "overlapping_observations":len(compared), "matches":equal,
+            "max_absolute_difference":float(delta.max()) if len(delta) and np.isfinite(delta.max()) else None,
+            "max_relative_difference":float(relative.max()) if len(relative) and np.isfinite(relative.max()) else None,
+            "comparison_scope":"Separate Yahoo request may reflect vendor revisions; cached values are not overwritten."}
         if not equal:
             audit["review_reasons"].append("Explicit auto_adjust=True check disagrees; inspect price vintage.")
     except Exception as exc:
@@ -504,17 +510,28 @@ def run_stage1(args):
             audit["benchmark"] = {"source": "Yahoo Finance", "ticker": BENCHMARK_SYMBOL,
                                   "type": "NIFTY_500_price_index_not_TRI",
                                   "qualification": "Price benchmark omits reinvested dividends; adjusted equity returns versus it are not total-return comparable."}
-            benchmark_cache=Path(args.cache_dir)/("benchmark_CRSLDX_20150101_20261218_yf"+yf.__version__+".parquet")
+            benchmark_cache=Path(args.cache_dir)/("benchmark_CRSLDX_"+START.strftime("%Y%m%d")+"_"+CUTOFF.strftime("%Y%m%d")+"_yf"+yf.__version__+".parquet")
+            benchmark=None
             if benchmark_cache.exists():
-                benchmark=index_normalize(pd.read_parquet(benchmark_cache)[BENCHMARK_COLUMN])
-                audit["benchmark"]["retrieval_origin"]="resumable_checkpoint"
-                audit["benchmark"]["checkpoint_sha256"]=sha256_file(benchmark_cache)
-            else:
+                try:
+                    cached=index_normalize(pd.read_parquet(benchmark_cache)[BENCHMARK_COLUMN])
+                    benchmark=positive_prices(pd.to_numeric(cached,errors="coerce")).dropna()
+                    if benchmark.empty:
+                        raise ValueError("No valid checkpoint observations")
+                    audit["benchmark"]["retrieval_origin"]="resumable_checkpoint"
+                    audit["benchmark"]["checkpoint_sha256"]=sha256_file(benchmark_cache)
+                except Exception as exc:
+                    benchmark=None
+                    audit["benchmark"]["invalid_checkpoint"]=f"{type(exc).__name__}: {exc}"
+            if benchmark is None:
                 df = yf_download_fields(yf, [BENCHMARK_SYMBOL], ["Close"], True, args, audit)["Close"]
                 benchmark = df[BENCHMARK_SYMBOL].rename(BENCHMARK_COLUMN)
                 if benchmark.notna().any():
                     benchmark_cache.parent.mkdir(parents=True,exist_ok=True)
-                    benchmark.dropna().to_frame(BENCHMARK_COLUMN).to_parquet(benchmark_cache)
+                    tmp=benchmark_cache.with_suffix(".tmp.parquet")
+                    benchmark.dropna().to_frame(BENCHMARK_COLUMN).to_parquet(tmp)
+                    os.replace(tmp,benchmark_cache)
+                    audit["benchmark"]["checkpoint_sha256"]=sha256_file(benchmark_cache)
                 audit["benchmark"]["retrieval_origin"]="live_yahoo"
         benchmark = positive_prices(benchmark).dropna()
         if benchmark.empty:
@@ -567,6 +584,11 @@ def run_stage1(args):
         review = audit["review_reasons"]
         if absent or absent_vol or absent_vendor:
             review.append("One or more requested equity series are entirely missing a required data field; investigate mapping/download issues.")
+        invalid_prices=int((original_close.notna() & positive_prices(original_close).isna()).to_numpy().sum())
+        invalid_vendor=int((original_unadj.notna() & positive_prices(original_unadj).isna()).to_numpy().sum())
+        invalid_vol=int((original_volume.notna() & original_volume.where(np.isfinite(original_volume) & original_volume.ge(0)).isna()).to_numpy().sum())
+        if invalid_prices or invalid_vendor or invalid_vol:
+            review.append("Invalid nonmissing prices or volumes were masked; investigate source validity.")
         if flagged or reopen:
             review.append("Extreme-return or gap-spanning flags require corporate-action and data-quality review.")
         if benchmark.isna().any():
@@ -606,9 +628,9 @@ def run_stage1(args):
             "all_missing_price_tickers": absent,
             "all_missing_volume_tickers": absent_vol,
             "all_missing_unadjusted_close_tickers": absent_vendor,
-            "invalid_adjusted_price_count": int((original_close.notna() & positive_prices(original_close).isna()).to_numpy().sum()),
-            "invalid_unadjusted_price_count": int((original_unadj.notna() & positive_prices(original_unadj).isna()).to_numpy().sum()),
-            "invalid_volume_count": int((original_volume.notna() & original_volume.where(np.isfinite(original_volume) & original_volume.ge(0)).isna()).to_numpy().sum()),
+            "invalid_adjusted_price_count": invalid_prices,
+            "invalid_unadjusted_price_count": invalid_vendor,
+            "invalid_volume_count": invalid_vol,
             "flagged_extreme_return_count": len(flagged),
             "flagged_extreme_returns": flagged,
             "gap_spanning_extreme_return_count": len(reopen),
@@ -684,7 +706,7 @@ def parse_args():
     parser.add_argument("--self-test", action="store_true", help="Run offline synthetic software tests and exit.")
     args = parser.parse_args()
     if args.batch_size < 1 or args.pause_seconds < 0 or args.workers < 1 or args.attempts < 1:
-        parser.error("batch-size must be positive and pause-seconds nonnegative.")
+        parser.error("batch-size, workers, and attempts must be positive; pause-seconds must be nonnegative.")
     return args
 
 

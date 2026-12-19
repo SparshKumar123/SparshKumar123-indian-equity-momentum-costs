@@ -33,6 +33,9 @@ def load_inputs(data):
     audit=json.loads((data/"data_audit.json").read_text())
     if audit["status"] not in {"complete","review_required"}:
         raise RuntimeError("Stage 1 did not complete.")
+    required={"prices_m.parquet","ret_m.parquet","nse_traded_value_proxy_daily.parquet"}
+    if not required.issubset(audit["outputs"]):
+        raise RuntimeError("Stage 1 manifest omits required inputs: "+str(sorted(required-audit["outputs"].keys())))
     for name,meta in audit["outputs"].items():
         if sha(data/name)!=meta["sha256"]:
             raise RuntimeError("Input hash mismatch: "+name)
@@ -45,6 +48,14 @@ def load_inputs(data):
     expected=pd.date_range(prices.index.min(),prices.index.max(),freq="ME")
     if not prices.index.equals(expected):
         raise ValueError("Noncontiguous monthly panel.")
+    if not prices.columns.is_unique or BENCHMARK not in prices or not prices.index.is_unique:
+        raise ValueError("Invalid price panel axes.")
+    if not tv.index.is_unique or not tv.index.is_monotonic_increasing:
+        raise ValueError("Daily liquidity calendar must be sorted and unique.")
+    if np.isinf(prices.to_numpy()).any() or np.isinf(ret.to_numpy()).any() or np.isinf(tv.to_numpy()).any():
+        raise ValueError("Infinite observations in input panels.")
+    if (prices<=0).any().any() or (tv<0).any().any():
+        raise ValueError("Nonpositive prices or negative traded values.")
     cols=prices.columns.drop(BENCHMARK)
     if not tv.columns.equals(cols):
         raise ValueError("Liquidity and equity columns disagree.")
@@ -111,6 +122,10 @@ def portfolio_targets(prices,ret,tv):
     return weights,eligible_count,liq,signal,vol
 
 def evaluate_weights(target, ret):
+    if not target.index.equals(ret.index) or not target.columns.equals(ret.columns):
+        raise ValueError("Target and return axes must match exactly.")
+    if not np.isfinite(target.to_numpy()).all():
+        raise ValueError("Nonfinite target weights.")
     exec_w=target.shift(1).fillna(0.)
     # Weights selected at month-end t-1 only, realized returns end at t.
     pd.testing.assert_frame_equal(exec_w.iloc[1:],target.iloc[:-1].set_axis(exec_w.index[1:]),check_freq=False)
@@ -188,7 +203,6 @@ def breakeven(gross,turn,benchmark):
         else:
             root=np.nan; state="no_crossing_up_to_cap"
             f=lambda c: sharpe(net(gross,turn,c))-target
-            prev=0.
             # 1 bp resolution through 100% per unit turnover; if crossing
             # between grid points, Brent obtains the numeric root.
             g=np.asarray(gross); tr=np.asarray(turn)
@@ -291,6 +305,8 @@ def main():
     if not ready.any():raise RuntimeError("No common post-formation sample.")
     first=ready[ready].index[0]
     ix=prices.loc[first:].index
+    if active.loc[active.index<first].any().any():
+        raise RuntimeError("Strategies activate before the common start. Define and document a common launch/reset policy instead of omitting earlier positions and costs.")
     missing={}
     for k,(w,g,t,a) in execution.items():
         cells=a.loc[ix].stack(future_stack=True)
@@ -325,9 +341,9 @@ def main():
         roots.extend({"strategy":k,**v} for v in breakeven(g,t,b))
         w.to_parquet(out/f"weights_exec_{k}.parquet")
         targets[k].to_parquet(out/f"weights_target_{k}.parquet")
-    pd.DataFrame(table1).to_csv(out/"table1_summary.csv",index=False,float_format="%.12g")
-    pd.DataFrame(table2).to_csv(out/"table2_cost_grid.csv",index=False,float_format="%.12g")
-    pd.DataFrame(roots).to_csv(out/"break_even.csv",index=False,float_format="%.12g")
+    pd.DataFrame(table1).to_csv(out/"table1_summary.csv",index=False,float_format="%.12g",lineterminator="\n")
+    pd.DataFrame(table2).to_csv(out/"table2_cost_grid.csv",index=False,float_format="%.12g",lineterminator="\n")
+    pd.DataFrame(roots).to_csv(out/"break_even.csv",index=False,float_format="%.12g",lineterminator="\n")
     series.to_parquet(out/"monthly_strategy_returns.parquet")
     n.rename("eligible_count").to_csv(out/"monthly_eligible_count.csv")
     figures(series,out)

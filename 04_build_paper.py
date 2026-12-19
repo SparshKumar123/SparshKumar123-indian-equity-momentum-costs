@@ -5,7 +5,7 @@ No empirical number in the manuscript is handwritten; all numerical result
 sentences and tables are formatted directly from audited output files.
 """
 from __future__ import annotations
-import argparse, html, io, json, re, tempfile
+import argparse, hashlib, html, io, json, os, re
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -27,6 +27,22 @@ TITLE="Testing a Momentum Factor on Indian Equities After Transaction Costs"
 DISPLAY={"benchmark":"NIFTY 500 price","baseline":"Equal-weight momentum","buffer":"Buffer momentum",
          "long_short":"Long-short (hyp.)","risk_adjusted":"Vol-scaled momentum","inverse_vol":"Inverse-vol weighted"}
 PAPER_DATE="19 December 2026"
+# Qualitative event descriptions, benchmark type, sample prose and conclusions
+# are specific to the reviewed data vintage; do not silently use this template
+# for another universe or TRI input.
+FROZEN_DATA_AUDIT_SHA256="8ff6ec3bb397d380f75c7d9692395e79e8dab92a0d870d9a21cbff4525c9d273"
+
+FROZEN_RESULT_SHA256={
+    "table1_summary.csv":"bab418e948f5dda6d7cf4d1b230f5e957d8c99eb01387824f09055f4a2cfb5ca",
+    "table2_cost_grid.csv":"3380b1eeb8433417268dce55ef1d08f63c8e4c4d67f4cdc353ff188aee264b12",
+    "table3_robustness.csv":"f089327c3b46f9a407165cd47c9adef3effa25bd9f3a7862f0594bed8a1e4dca",
+    "break_even.csv":"37386948d644a43b6564c6dedac99aea6f075c5c6d1b7ae13dd0d8cc71de4b00",
+    "flagged_event_month_exposure.csv":"9a8a662d91b9949ce002d70fa03b76c4f88f3db8549b2287f79077e88796a11c"
+}
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
 
 def pct(x): return "—" if pd.isna(x) else f"{100*x:.2f}%"
 def num(x,n=3): return "—" if pd.isna(x) else f"{x:.{n}f}"
@@ -47,12 +63,29 @@ def load(data,results):
     aud=json.loads((data/"data_audit.json").read_text())
     back=json.loads((results/"backtest_audit.json").read_text())
     rob=json.loads((results/"robustness_audit.json").read_text())
+    if sha(data/"data_audit.json")!=FROZEN_DATA_AUDIT_SHA256:
+        raise RuntimeError("This is a frozen-edition manuscript template. A different acquisition or TRI requires a new review and updated prose.")
+    if back["status"]!="complete" or rob["status"]!="complete":
+        raise RuntimeError("Stage 2 or Stage 3 is incomplete.")
+    if back["data_audit_sha256"]!=sha(data/"data_audit.json") or rob["backtest_audit_sha256"]!=sha(results/"backtest_audit.json"):
+        raise RuntimeError("Audit ancestry mismatch.")
+    for root,manifest in [(data,aud),(results,back),(results,rob)]:
+        for name,entry in manifest["outputs"].items():
+            expected=entry["sha256"] if isinstance(entry,dict) else entry
+            if sha(root/name)!=expected:
+                raise RuntimeError("File hash mismatch: "+name)
+    required_back={"table1_summary.csv","table2_cost_grid.csv","break_even.csv","fig1_cum_wealth.png","fig2_drawdown.png"}
+    required_rob={"table3_robustness.csv","flagged_event_month_exposure.csv","fig3_cost_decay.png"}
+    if not required_back.issubset(back["outputs"]) or not required_rob.issubset(rob["outputs"]):
+        raise RuntimeError("Manuscript input manifest is incomplete.")
+    for name,expected in FROZEN_RESULT_SHA256.items():
+        if sha(results/name)!=expected:
+            raise RuntimeError("Frozen-edition result differs: "+name+". Review and revise the manuscript before building a new edition.")
     table1=pd.read_csv(results/"table1_summary.csv")
     table2=pd.read_csv(results/"table2_cost_grid.csv")
     table3=pd.read_csv(results/"table3_robustness.csv")
     roots=pd.read_csv(results/"break_even.csv")
     events=pd.read_csv(results/"flagged_event_month_exposure.csv")
-    assert back["status"]==rob["status"]=="complete"
     def row(s,c=25):return table1[(table1.strategy==s)&(table1.cost_bps==c)].iloc[0]
     def root(s,t):return roots[(roots.strategy==s)&(roots.target==t)].iloc[0].break_even_bps
     def rr(sample,s):return table3[(table3["sample"]==sample)&(table3.strategy==s)].iloc[0]
@@ -204,7 +237,7 @@ def framing(f):
     ]
     return abstract,count,intro,related,conclusion,refs
 
-def markdown(blocks,path):
+def markdown(blocks,path,results):
     lines=[f"# {TITLE}","",f"Unpublished research manuscript | {PAPER_DATE}",""]
     for x in blocks:
         kind=x[0]
@@ -218,12 +251,14 @@ def markdown(blocks,path):
                           "| "+" | ".join(["---"]*len(heads))+" |"])
             lines.extend("| "+" | ".join(texesc(v) for v in r)+" |" for r in rows)
             lines.extend(["","*"+foot+"*",""])
-        elif kind=="figure":lines.extend([f"![{x[2]}](../results/{x[1]})","",x[2],""])
-    path.write_text("\n".join(lines),encoding="utf-8")
+        elif kind=="figure":lines.extend([f"![{x[2]}]({Path(os.path.relpath(results/x[1],path.parent)).as_posix()})","",x[2],""])
+    path.write_text("\n".join(lines),encoding="utf-8",newline="\n")
 
 def pdf_build(blocks,results,path):
     # Academic typography, consistent one-column paper with editable Markdown source.
-    fontroot=Path("/usr/share/fonts/truetype/dejavu")
+    # Matplotlib ships these fonts on Windows, macOS and Linux. This avoids
+    # requiring a distribution-specific /usr/share/fonts pathname.
+    fontroot=Path(matplotlib.get_data_path())/"fonts"/"ttf"
     for name,fn in [("PaperSerif","DejaVuSerif.ttf"),("PaperBold","DejaVuSerif-Bold.ttf"),
                     ("PaperItalic","DejaVuSerif-Italic.ttf"),("PaperSans","DejaVuSans.ttf"),("PaperSansBold","DejaVuSans-Bold.ttf")]:
         pdfmetrics.registerFont(TTFont(name,str(fontroot/fn)))
@@ -299,8 +334,8 @@ def pdf_build(blocks,results,path):
 def main():
     ap=argparse.ArgumentParser();ap.add_argument("--data-dir",type=Path,default=Path("data"));ap.add_argument("--results-dir",type=Path,default=Path("results"))
     ap.add_argument("--paper-dir",type=Path,default=Path("paper"));args=ap.parse_args()
-    args.paper_dir.mkdir(exist_ok=True)
     f=load(args.data_dir,args.results_dir)
+    args.paper_dir.mkdir(exist_ok=True,parents=True)
     s3,s4,s5=technical(f) # Pass 1
     abstract,count,intro,related,conclusion,refs=framing(f) # Pass 2
     blocks=[hd("Abstract"),p(abstract),note("Keywords: cross-sectional momentum; transaction costs; Indian equities; turnover; survivorship bias."),*intro,
@@ -308,10 +343,10 @@ def main():
       hd("References"),*[("ref",ref) for ref in refs],
       note("Corporate-action event sources and exact flagged returns are supplied in data_quality_review.csv. All numerical tables originate in the executed CSV outputs. Check author details, benchmark TRI availability, and venue-specific formatting before external submission.")]
     md=args.paper_dir/"momentum_paper.md";pdf=args.paper_dir/"momentum_paper.pdf"
-    markdown(blocks,md);pdf_build(blocks,args.results_dir,pdf)
+    markdown(blocks,md,args.results_dir);pdf_build(blocks,args.results_dir,pdf)
     # Store pass 1 and pass 2 text as standalone editable sources as requested.
-    markdown([*s3,*s4,*s5],args.paper_dir/"pass1_core_sections.md")
-    markdown([hd("Abstract"),p(abstract),*intro,*related,*conclusion,hd("References"),*[("ref",x) for x in refs]],args.paper_dir/"pass2_framing.md")
+    markdown([*s3,*s4,*s5],args.paper_dir/"pass1_core_sections.md",args.results_dir)
+    markdown([hd("Abstract"),p(abstract),*intro,*related,*conclusion,hd("References"),*[("ref",x) for x in refs]],args.paper_dir/"pass2_framing.md",args.results_dir)
     (args.paper_dir/"paper_build_audit.json").write_text(json.dumps({"abstract_word_count":count,
        "tables":[1,2,3],"figures":[1,2,3],"numbered_equations":[1,2,3,4,5,6],
        "source_files":["data/data_audit.json","results/table1_summary.csv","results/table2_cost_grid.csv","results/table3_robustness.csv","results/break_even.csv","results/flagged_event_month_exposure.csv"],

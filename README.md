@@ -16,7 +16,7 @@ python 02_backtest.py --accept-reviewed-audit
 python 03_robustness.py
 ```
 
-**Checkpoint between commands 1 and 2:** inspect `data/data_audit.json`. Status `review_required` (exit code 2) means prices exist but flagged issues need review, not a clean acquisition. The acceptance flag is an explicit research decision to proceed with disclosed source limitations; do not use it blindly. A failed download/run must not be treated as evidence. The downloader uses resumable per-symbol checkpoints in `.download_cache/`; a retry must use an empty output directory. The downloaded vintage can change as Yahoo revises historical series. Use the private frozen `data/` files instead of rerunning acquisition to reproduce the exact reported estimates, and run steps 2 and 3 with a new `results/` directory.
+**Checkpoint between commands 1 and 2:** inspect `data/data_audit.json`. Status `review_required` (exit code 2) means prices exist but flagged issues need review, not a clean acquisition. The acceptance flag is an explicit research decision to proceed with disclosed source limitations; do not use it blindly. A failed download/run must not be treated as evidence. The downloader uses resumable per-symbol checkpoints in `.download_cache/`; a retry must use an empty output directory. For a wholly new acquisition, choose a new cache directory with `--cache-dir` rather than combining checkpoints from different retrieval vintages. The downloaded vintage can change as Yahoo revises historical series. Use the private frozen `data/` files instead of rerunning acquisition to reproduce the exact reported estimates, and run steps 2 and 3 with a new `results/` directory.
 
 If you have an official NIFTY 500 total-return index daily CSV, pass `--benchmark-tri-csv path/to/tri.csv` in step 1. That constitutes a different research vintage; recompute all metrics and do not reuse this manuscript's numbers.
 
@@ -33,14 +33,22 @@ If you have an official NIFTY 500 total-return index daily CSV, pass `--benchmar
 
 `data/`: adjusted and vendor-close daily panels, volume, traded-value proxy, benchmark, monthly prices and returns, exact constituent snapshot, and hashed audit. `results/`: numbered table CSVs, numbered 300-DPI figures, break-even costs, target and execution weights, monthly gross/net returns, event attribution, and hashes.
 
-Optional frozen-edition manuscript and numerical reconciliation (requires the frozen review metadata and relevant system fonts):
+Optional frozen-edition manuscript and numerical reconciliation (requires the exact frozen data and results; PDF fonts are bundled with Matplotlib):
 
 ```bash
 python 04_build_paper.py
 python 05_audit.py
 ```
 
-The manuscript builder uses exact CSV data for its numerical claims and builds two draft passes, Markdown and PDF. The audit independently checks hashes, timing, attribution, cost debits, performance statistics, table cells, break-even roots, structural requirements and PDF readability.
+The manuscript builder uses exact CSV data for its numerical claims and builds two draft passes, Markdown and PDF. It refuses a different Stage 1 audit or a changed result CSV, so a new universe, TRI or research vintage cannot accidentally inherit the frozen paper’s data-specific prose. The audit independently checks hashes, monthly price sampling, liquidity eligibility, momentum ranks, buffer membership, weights, timing, attribution, cost debits, performance statistics, table cells, break-even roots, structural requirements and PDF readability. If using alternate directory names, pass `--data-dir`, `--results-dir`, and `--paper-dir` to scripts 04 and 05 (script 03 instead uses `--out-dir` for the results path).
+
+Stage 3 verifies the full Stage 1/2 lineage **before** writing robustness outputs. Event attribution reports the **whole-month** weighted contribution for each flagged event; multiple flags on the same security/month repeat that contribution and must not be summed as distinct return effects.
+
+## Recheck and regression results
+
+The frozen data were reused rather than overwritten. A Stage 1 rerun from all 200 retained symbol checkpoints reproduces every original Parquet panel exactly; its fresh independent Yahoo spot-check disagrees with the cached vintage and remains flagged for review. Do not treat this as evidence that live vendor prices are immutable. Scripts 01 and 02 pass their offline software self-tests; a fresh Stage 2/3 computation regenerates all three tables and break-even costs byte-for-byte, and the independent audit passes 1,912 numerical and structural checks. The manuscript figures, abstract and table values remain unchanged. The strengthened audit does not validate disputed corporate-action economic returns or resolve the historical universe bias.
+
+If a different dataset yields a strategy active before the common launch date, Stage 2 now stops rather than silently omitting earlier positions and transaction costs. Establish a common launch/reset convention before analysing such a vintage.
 
 ## Limitations and distribution
 

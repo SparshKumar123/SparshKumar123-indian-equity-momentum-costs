@@ -21,14 +21,23 @@ def main():
     if audit["status"]!="complete":raise RuntimeError("Stage 2 incomplete.")
     for name,h in audit["outputs"].items():
         if bt.sha(out/name)!=h:raise RuntimeError("Stage 2 output hash mismatch: "+name)
+    # Validate the entire ancestry before computing or writing Stage 3.
+    stage1,_,rm,_=bt.load_inputs(args.data_dir)
+    if bt.sha(args.data_dir/"data_audit.json")!=audit["data_audit_sha256"]:
+        raise RuntimeError("Stage 1 audit vintage mismatch.")
+    required={"monthly_strategy_returns.parquet", *[f"weights_exec_{k}.parquet" for k in bt.STRATEGIES]}
+    if not required.issubset(audit["outputs"]):
+        raise RuntimeError("Stage 2 manifest omits required inputs.")
     r=pd.read_parquet(out/"monthly_strategy_returns.parquet")
+    if len(r)!=audit["months"] or not r.index.equals(pd.date_range(audit["sample_start"],audit["sample_end"],freq="ME")):
+        raise ValueError("Stage 2 realised sample disagrees with its audit.")
     if r.isna().any().any():raise ValueError("Missing observations in Stage 2 series.")
     b=r["benchmark"]
     primary=bt.PRIMARY_COST
     slices=[
-      ("subperiod","2016–2019",r.index.year<=2019),
+      ("subperiod","2016–2019",(r.index.year>=2016)&(r.index.year<=2019)),
       ("subperiod","2020–2022",r.index.year.isin([2020,2021,2022])),
-      ("subperiod","2023–2026",r.index.year>=2023),
+      ("subperiod","2023–2026",(r.index.year>=2023)&(r.index.year<=2026)),
       ("regime","Benchmark up",b>0),("regime","Benchmark down",b<0),
       ("weighting","Full sample",np.ones(len(r),dtype=bool)),
     ]
@@ -48,7 +57,7 @@ def main():
                         "cost_bps":0 if k=="benchmark" else primary,
                         "first_observation":str(ix[0].date()),"last_observation":str(ix[-1].date()),
                         **rr})
-    pd.DataFrame(rows).to_csv(out/"table3_robustness.csv",index=False,float_format="%.12g")
+    pd.DataFrame(rows).to_csv(out/"table3_robustness.csv",index=False,float_format="%.12g",lineterminator="\n")
     fig,ax=plt.subplots(figsize=(8.7,4.8))
     cols={"baseline":"#174c76","buffer":"#784d9d","long_short":"#d58c37",
           "risk_adjusted":"#148575","inverse_vol":"#ac4d61"}
@@ -66,22 +75,19 @@ def main():
     ax.set_title("Figure 3. Net Sharpe decay across transaction costs",loc="left",weight="bold",fontsize=12)
     ax.legend(loc="best",fontsize=7.5,frameon=False,ncol=2);bt.style(ax)
     fig.tight_layout();fig.savefig(out/"fig3_cost_decay.png",dpi=300,bbox_inches="tight");plt.close(fig)
-    pd.DataFrame(decay).to_csv(out/"cost_decay_all_strategies.csv",index=False,float_format="%.12g")
+    pd.DataFrame(decay).to_csv(out/"cost_decay_all_strategies.csv",index=False,float_format="%.12g",lineterminator="\n")
     # Ex post attribution only, not a trading rule or retrospectively screened universe.
-    stage1=json.loads((args.data_dir/"data_audit.json").read_text())
-    if bt.sha(args.data_dir/"data_audit.json")!=audit["data_audit_sha256"]:
-        raise RuntimeError("Stage 1 audit vintage mismatch.")
-    rm=pd.read_parquet(args.data_dir/"ret_m.parquet")
+    executed={k:pd.read_parquet(out/f"weights_exec_{k}.parquet") for k in bt.STRATEGIES}
     rows_event=[]
     for evt in stage1["flagged_extreme_returns"]:
         d=pd.Timestamp(evt["date"]); month=d.to_period("M").to_timestamp("M"); ticker=evt["ticker"]
         if month not in r.index:continue
         for k in bt.STRATEGIES:
-            w=pd.read_parquet(out/f"weights_exec_{k}.parquet").at[month,ticker]
+            w=executed[k].at[month,ticker]
             rr=rm.at[month,ticker]
             rows_event.append({**evt,"event_month":str(month.date()),"strategy":k,
-                               "executed_weight":w,"stock_monthly_return":rr,"weight_times_month_return":w*rr})
-    pd.DataFrame(rows_event).to_csv(out/"flagged_event_month_exposure.csv",index=False,float_format="%.12g")
+                               "executed_weight":w,"stock_monthly_return":rr,"weight_times_month_return":0.0 if w==0 and pd.isna(rr) else w*rr})
+    pd.DataFrame(rows_event,columns=["date","ticker","return_decimal","event_month","strategy","executed_weight","stock_monthly_return","weight_times_month_return"]).to_csv(out/"flagged_event_month_exposure.csv",index=False,float_format="%.12g",lineterminator="\n")
     payload={"stage":"03_robustness","status":"complete","primary_cost_bps":primary,
       "benchmark_positive_months":int((b>0).sum()),"benchmark_negative_months":int((b<0).sum()),
       "benchmark_zero_months":int((b==0).sum()),
