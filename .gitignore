@@ -1,0 +1,13 @@
+data/
+results/
+paper/
+.download_cache/
+.pdf_review/
+__pycache__/
+*.pyc
+*.log
+*.parquet
+ind_nifty200list.csv
+data_quality_review.csv
+data_attempt*/
+results_before_layout_fix/
