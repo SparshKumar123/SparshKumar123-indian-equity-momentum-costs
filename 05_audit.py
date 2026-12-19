@@ -221,6 +221,13 @@ for cells in values:
     check(cells[1:]==expected,f"Manuscript Table 3 {label}")
 pdf=PdfReader(P/"momentum_paper.pdf")
 check(len(pdf.pages)>0 and all(page.extract_text().strip() for page in pdf.pages),"Readable nonempty PDF pages")
+build=json.loads((P/"paper_build_audit.json").read_text(encoding="utf-8"))
+author=build["author"]
+check(author=="Sparsh Kumar" and pdf.metadata.author==author,"PDF author metadata")
+check(f"**Author:** {author}" in txt and author in pdf.pages[0].extract_text(),"Author title block in PDF and Markdown")
+for key,label in [("author_email","Email"),("author_phone","Phone")]:
+    value=build[key]
+    check(not value or (f"{label}: {value}" in txt and f"{label}: {value}" in pdf.pages[0].extract_text()),f"{label} title block agrees with build metadata")
 pdftext=" ".join(page.extract_text() for page in pdf.pages)
 for k in range(1,4):
     check(f"Table {k}." in pdftext and f"Figure {k}." in pdftext,f"PDF caption pair {k}")

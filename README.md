@@ -1,5 +1,7 @@
 # Testing a Momentum Factor on Indian Equities After Transaction Costs
 
+**Author: Sparsh Kumar**
+
 Unpublished empirical-research pipeline. Frozen analysis dated 19 December 2026. **Exploratory, not an unbiased investable factor test.** Source code, exact data vintage, manuscript, and audit are supplied in the private research archive.
 
 ## Setup
@@ -41,6 +43,8 @@ python 05_audit.py
 ```
 
 The manuscript builder uses exact CSV data for its numerical claims and builds two draft passes, Markdown and PDF. It refuses a different Stage 1 audit or a changed result CSV, so a new universe, TRI or research vintage cannot accidentally inherit the frozen paper’s data-specific prose. The audit independently checks hashes, monthly price sampling, liquidity eligibility, momentum ranks, buffer membership, weights, timing, attribution, cost debits, performance statistics, table cells, break-even roots, structural requirements and PDF readability. If using alternate directory names, pass `--data-dir`, `--results-dir`, and `--paper-dir` to scripts 04 and 05 (script 03 instead uses `--out-dir` for the results path).
+
+The paper credits Sparsh Kumar in the title block and PDF author metadata. For a correspondence-ready private edition, supply the author's contact details with `--author-email` and `--author-phone`, or set `MOMENTUM_AUTHOR_EMAIL` and `MOMENTUM_AUTHOR_PHONE` before running script 04. These personal contact details are deliberately not hard-coded in the repository.
 
 Stage 3 verifies the full Stage 1/2 lineage **before** writing robustness outputs. Event attribution reports the **whole-month** weighted contribution for each flagged event; multiple flags on the same security/month repeat that contribution and must not be summed as distinct return effects.
 

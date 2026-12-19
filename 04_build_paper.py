@@ -24,6 +24,7 @@ from matplotlib.mathtext import math_to_image
 from matplotlib.font_manager import FontProperties
 
 TITLE="Testing a Momentum Factor on Indian Equities After Transaction Costs"
+AUTHOR="Sparsh Kumar"
 DISPLAY={"benchmark":"NIFTY 500 price","baseline":"Equal-weight momentum","buffer":"Buffer momentum",
          "long_short":"Long-short (hyp.)","risk_adjusted":"Vol-scaled momentum","inverse_vol":"Inverse-vol weighted"}
 PAPER_DATE="19 December 2026"
@@ -237,8 +238,11 @@ def framing(f):
     ]
     return abstract,count,intro,related,conclusion,refs
 
-def markdown(blocks,path,results):
-    lines=[f"# {TITLE}","",f"Unpublished research manuscript | {PAPER_DATE}",""]
+def markdown(blocks,path,results,contact):
+    lines=[f"# {TITLE}","",f"**Author:** {AUTHOR}",""]
+    if contact:
+        lines.extend([contact,""])
+    lines.extend([f"Unpublished research manuscript | {PAPER_DATE}",""])
     for x in blocks:
         kind=x[0]
         if kind=="page":continue
@@ -254,7 +258,7 @@ def markdown(blocks,path,results):
         elif kind=="figure":lines.extend([f"![{x[2]}]({Path(os.path.relpath(results/x[1],path.parent)).as_posix()})","",x[2],""])
     path.write_text("\n".join(lines),encoding="utf-8",newline="\n")
 
-def pdf_build(blocks,results,path):
+def pdf_build(blocks,results,path,contact):
     # Academic typography, consistent one-column paper with editable Markdown source.
     # Matplotlib ships these fonts on Windows, macOS and Linux. This avoids
     # requiring a distribution-specific /usr/share/fonts pathname.
@@ -265,8 +269,10 @@ def pdf_build(blocks,results,path):
     ink=colors.HexColor("#202831"); navy=colors.HexColor("#15344c"); grey=colors.HexColor("#5c6a74")
     W,H=A4;M=43;usable=W-2*M
     styles={
-      "title":ParagraphStyle("title",fontName="PaperBold",fontSize=21,leading=26,textColor=navy,spaceAfter=12),
-      "meta":ParagraphStyle("meta",fontName="PaperSans",fontSize=9,leading=12,textColor=grey,spaceAfter=18),
+      "title":ParagraphStyle("title",fontName="PaperBold",fontSize=21,leading=26,textColor=navy,spaceAfter=8),
+      "author":ParagraphStyle("author",fontName="PaperSansBold",fontSize=12,leading=15,textColor=navy,spaceAfter=4),
+      "contact":ParagraphStyle("contact",fontName="PaperSans",fontSize=9,leading=12,textColor=ink,spaceAfter=5),
+      "meta":ParagraphStyle("meta",fontName="PaperSans",fontSize=9,leading=12,textColor=grey,spaceAfter=12),
       "h":ParagraphStyle("h",fontName="PaperBold",fontSize=14,leading=18,textColor=navy,spaceBefore=8,spaceAfter=8,keepWithNext=True),
       "sub":ParagraphStyle("sub",fontName="PaperSansBold",fontSize=11,leading=14,textColor=navy,spaceBefore=8,spaceAfter=5,keepWithNext=True),
       "p":ParagraphStyle("p",fontName="PaperSerif",fontSize=10,leading=14.3,textColor=ink,spaceAfter=7),
@@ -281,8 +287,11 @@ def pdf_build(blocks,results,path):
     }
     def para(s,sty):return Paragraph(html.escape(s).replace("\n","<br/>"),styles[sty])
     doc=SimpleDocTemplate(str(path),pagesize=A4,rightMargin=M,leftMargin=M,topMargin=50,bottomMargin=45,
-                      title=TITLE,subject="Exploratory empirical momentum backtest",author="Unpublished manuscript")
-    story=[para(TITLE,"title"),para("Unpublished empirical research manuscript  |  "+PAPER_DATE,"meta")]
+                      title=TITLE,subject="Exploratory empirical momentum backtest",author=AUTHOR)
+    story=[para(TITLE,"title"),para(AUTHOR,"author")]
+    if contact:
+        story.append(para(contact,"contact"))
+    story.append(para("Unpublished empirical research manuscript  |  "+PAPER_DATE,"meta"))
     # Keep equation image buffers or paths alive until build completes.
     buffers=[]
     for x in blocks:
@@ -333,7 +342,16 @@ def pdf_build(blocks,results,path):
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument("--data-dir",type=Path,default=Path("data"));ap.add_argument("--results-dir",type=Path,default=Path("results"))
-    ap.add_argument("--paper-dir",type=Path,default=Path("paper"));args=ap.parse_args()
+    ap.add_argument("--paper-dir",type=Path,default=Path("paper"))
+    ap.add_argument("--author-email",default=os.getenv("MOMENTUM_AUTHOR_EMAIL",""),help="Optional correspondence email (or MOMENTUM_AUTHOR_EMAIL)")
+    ap.add_argument("--author-phone",default=os.getenv("MOMENTUM_AUTHOR_PHONE",""),help="Optional correspondence phone (or MOMENTUM_AUTHOR_PHONE)")
+    args=ap.parse_args()
+    email,phone=args.author_email.strip(),args.author_phone.strip()
+    if email and not re.fullmatch(r"[^\s@<>|]+@[^\s@<>|]+\.[^\s@<>|]+",email):
+        ap.error("Invalid author email")
+    if phone and not re.fullmatch(r"\+?[0-9 ()-]{7,24}",phone):
+        ap.error("Invalid author phone")
+    contact=" | ".join(v for v in (f"Email: {email}" if email else "",f"Phone: {phone}" if phone else "") if v)
     f=load(args.data_dir,args.results_dir)
     args.paper_dir.mkdir(exist_ok=True,parents=True)
     s3,s4,s5=technical(f) # Pass 1
@@ -341,15 +359,15 @@ def main():
     blocks=[hd("Abstract"),p(abstract),note("Keywords: cross-sectional momentum; transaction costs; Indian equities; turnover; survivorship bias."),*intro,
       PAGE,*related,*s3,PAGE,*s4,PAGE,*s5,PAGE,*conclusion,
       hd("References"),*[("ref",ref) for ref in refs],
-      note("Corporate-action event sources and exact flagged returns are supplied in data_quality_review.csv. All numerical tables originate in the executed CSV outputs. Check author details, benchmark TRI availability, and venue-specific formatting before external submission.")]
+      note("Corporate-action event sources and exact flagged returns are supplied in data_quality_review.csv. All numerical tables originate in the executed CSV outputs. Check benchmark TRI availability and venue-specific formatting before external submission.")]
     md=args.paper_dir/"momentum_paper.md";pdf=args.paper_dir/"momentum_paper.pdf"
-    markdown(blocks,md,args.results_dir);pdf_build(blocks,args.results_dir,pdf)
+    markdown(blocks,md,args.results_dir,contact);pdf_build(blocks,args.results_dir,pdf,contact)
     # Store pass 1 and pass 2 text as standalone editable sources as requested.
-    markdown([*s3,*s4,*s5],args.paper_dir/"pass1_core_sections.md",args.results_dir)
-    markdown([hd("Abstract"),p(abstract),*intro,*related,*conclusion,hd("References"),*[("ref",x) for x in refs]],args.paper_dir/"pass2_framing.md",args.results_dir)
+    markdown([*s3,*s4,*s5],args.paper_dir/"pass1_core_sections.md",args.results_dir,contact)
+    markdown([hd("Abstract"),p(abstract),*intro,*related,*conclusion,hd("References"),*[("ref",x) for x in refs]],args.paper_dir/"pass2_framing.md",args.results_dir,contact)
     (args.paper_dir/"paper_build_audit.json").write_text(json.dumps({"abstract_word_count":count,
        "tables":[1,2,3],"figures":[1,2,3],"numbered_equations":[1,2,3,4,5,6],
        "source_files":["data/data_audit.json","results/table1_summary.csv","results/table2_cost_grid.csv","results/table3_robustness.csv","results/break_even.csv","results/flagged_event_month_exposure.csv"],
-       "status":"built"},indent=2)+"\n")
+       "author":AUTHOR,"author_email":email,"author_phone":phone,"status":"built"},indent=2)+"\n")
     print(f"Built {pdf} and {md}; abstract word count = {count}")
 if __name__=="__main__":main()
