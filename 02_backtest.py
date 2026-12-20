@@ -133,7 +133,7 @@ def evaluate_weights(target, ret):
     # Never renormalise on realized missingness, and never replace a missing
     # held return with zero. Zero-weight cells may contribute exactly zero.
     gross=(exec_w*ret.fillna(0.)).sum(axis=1).mask(absent.any(axis=1))
-    # User-specified target-to-target turnover, not drift-adjusted turnover.
+    # Target-to-target turnover; excludes drift between rebalances.
     prev=exec_w.shift(1).fillna(0.)
     turnover=(exec_w-prev).abs().sum(axis=1)/2
     return exec_w,gross,turnover,absent

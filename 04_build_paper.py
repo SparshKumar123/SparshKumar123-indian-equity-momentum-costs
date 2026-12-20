@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 4: two-pass, data-grounded Markdown manuscript and typeset PDF.
+"""Build the manuscript in Markdown and PDF from the frozen research outputs.
 
 No empirical number in the manuscript is handwritten; all numerical result
 sentences and tables are formatted directly from audited output files.
@@ -95,7 +95,7 @@ def load(data,results):
     return facts
 
 def technical(f):
-    """Pass 1: Sections 3, 4 and 5. Empirical values originate only in CSV/JSON."""
+    """Build the data, methodology and results sections from CSV/JSON outputs."""
     a,b,r=f["audit"],f["back"],f["rob"];t1,t2,t3=f["t1"],f["t2"],f["t3"]
     row,root,rr=f["row"],f["root"],f["rr"]
     x,y,z=row("baseline"),row("buffer"),row("benchmark",0)
@@ -190,7 +190,7 @@ def technical(f):
     return s3,s4,s5
 
 def framing(f):
-    """Pass 2: Title, 200–250-word abstract, Sections 1, 2, 6 and references."""
+    """Build the abstract, introduction, related work, conclusion and references."""
     a,b=f["audit"],f["back"];row,root=f["row"],f["root"];x,y,z=row("baseline"),row("buffer"),row("benchmark",0)
     abstract=(f"We test whether cross-sectional equity momentum survives a transparent transaction-cost model in India. "
     f"We acquire daily Yahoo Finance adjusted closes and volume for {whole(a['ticker_count'])} securities in a frozen contemporary NIFTY 200 constituent snapshot from {a['requested_start_date']} through {a['requested_end_date_inclusive']}, screen on a trailing sixty-session traded-value proxy, and form monthly lagged winner portfolios. "
@@ -345,6 +345,7 @@ def main():
     ap.add_argument("--paper-dir",type=Path,default=Path("paper"))
     ap.add_argument("--author-email",default=os.getenv("MOMENTUM_AUTHOR_EMAIL",""),help="Optional correspondence email (or MOMENTUM_AUTHOR_EMAIL)")
     ap.add_argument("--author-phone",default=os.getenv("MOMENTUM_AUTHOR_PHONE",""),help="Optional correspondence phone (or MOMENTUM_AUTHOR_PHONE)")
+    ap.add_argument("--save-draft-sections", action="store_true", help="Also export intermediate section drafts.")
     args=ap.parse_args()
     email,phone=args.author_email.strip(),args.author_phone.strip()
     if email and not re.fullmatch(r"[^\s@<>|]+@[^\s@<>|]+\.[^\s@<>|]+",email):
@@ -354,17 +355,17 @@ def main():
     contact=" | ".join(v for v in (f"Email: {email}" if email else "",f"Phone: {phone}" if phone else "") if v)
     f=load(args.data_dir,args.results_dir)
     args.paper_dir.mkdir(exist_ok=True,parents=True)
-    s3,s4,s5=technical(f) # Pass 1
-    abstract,count,intro,related,conclusion,refs=framing(f) # Pass 2
+    s3,s4,s5=technical(f)
+    abstract,count,intro,related,conclusion,refs=framing(f)
     blocks=[hd("Abstract"),p(abstract),note("Keywords: cross-sectional momentum; transaction costs; Indian equities; turnover; survivorship bias."),*intro,
       PAGE,*related,*s3,PAGE,*s4,PAGE,*s5,PAGE,*conclusion,
       hd("References"),*[("ref",ref) for ref in refs],
       note("Corporate-action event sources and exact flagged returns are supplied in data_quality_review.csv. All numerical tables originate in the executed CSV outputs. Check benchmark TRI availability and venue-specific formatting before external submission.")]
     md=args.paper_dir/"momentum_paper.md";pdf=args.paper_dir/"momentum_paper.pdf"
     markdown(blocks,md,args.results_dir,contact);pdf_build(blocks,args.results_dir,pdf,contact)
-    # Store pass 1 and pass 2 text as standalone editable sources as requested.
-    markdown([*s3,*s4,*s5],args.paper_dir/"pass1_core_sections.md",args.results_dir,contact)
-    markdown([hd("Abstract"),p(abstract),*intro,*related,*conclusion,hd("References"),*[("ref",x) for x in refs]],args.paper_dir/"pass2_framing.md",args.results_dir,contact)
+    if args.save_draft_sections:
+        markdown([*s3,*s4,*s5],args.paper_dir/"pass1_core_sections.md",args.results_dir,contact)
+        markdown([hd("Abstract"),p(abstract),*intro,*related,*conclusion,hd("References"),*[("ref",x) for x in refs]],args.paper_dir/"pass2_framing.md",args.results_dir,contact)
     (args.paper_dir/"paper_build_audit.json").write_text(json.dumps({"abstract_word_count":count,
        "tables":[1,2,3],"figures":[1,2,3],"numbered_equations":[1,2,3,4,5,6],
        "source_files":["data/data_audit.json","results/table1_summary.csv","results/table2_cost_grid.csv","results/table3_robustness.csv","results/break_even.csv","results/flagged_event_month_exposure.csv"],

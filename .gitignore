@@ -1,13 +1,30 @@
-data/
-results/
-paper/
-.download_cache/
-.pdf_review/
-__pycache__/
-*.pyc
-*.log
+# Research outputs and downloaded data
+/data/
+/results/
+/paper/
+/.download_cache/
+/.pdf_review/
+/data_attempt*/
+/results_before_layout_fix/
+/ind_nifty200list.csv
+/data_quality_review.csv
 *.parquet
-ind_nifty200list.csv
-data_quality_review.csv
-data_attempt*/
-results_before_layout_fix/
+*.log
+
+# Python environments, caches, and credentials
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.env
+.env.*
+!.env.example
+
+# Local development files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

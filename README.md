@@ -1,16 +1,35 @@
 # Testing a Momentum Factor on Indian Equities After Transaction Costs
 
-**Author: Sparsh Kumar**
+**Author: Sparsh Kumar**  
+Unpublished research · Frozen analysis: 19 December 2026
 
-Unpublished empirical-research pipeline. Frozen analysis dated 19 December 2026. **Exploratory, not an unbiased investable factor test.** Source code, exact data vintage, manuscript, and audit are supplied in the private research archive.
+This repository implements an exploratory cross-sectional momentum study on Indian equities, including monthly portfolio formation, transaction-cost sensitivity, and robustness tests. The retrospective constituent universe prevents an unbiased investability claim.
+
+## Repository structure
+
+| File | Purpose |
+| --- | --- |
+| `01_fetch_and_clean.py` | Acquire, clean, and audit daily and monthly data. |
+| `02_backtest.py` | Form lagged portfolios, calculate returns and costs, and generate Tables 1–2 and Figures 1–2. |
+| `03_robustness.py` | Evaluate subperiods, regimes, weighting, and cost decay; generate Table 3 and Figure 3. |
+| `04_build_paper.py` | Build the frozen-edition manuscript. |
+| `05_audit.py` | Independently reconcile data, portfolio weights, results, and manuscript. |
+| `requirements.txt` | Dependency versions used for the frozen run. |
+| `.gitignore` | Exclude local environments, data, and generated outputs. |
 
 ## Setup
 
-Use Python 3.12 in a virtual environment. Install dependencies with `python -m pip install -r requirements.txt`. Internet access to Yahoo Finance is needed for fresh acquisition. Obtain the official NIFTY 200 constituent CSV from https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-200 and save it as `ind_nifty200list.csv` (the frozen snapshot is supplied in the private archive). Preserve the observation date; contemporary membership must not be represented as historical membership.
+Use Python 3.12 in a virtual environment:
 
-## Three-command reproduction
+```bash
+python -m pip install -r requirements.txt
+```
 
-Run from the project directory, with new/empty `data/` and `results/` directories:
+Obtain the official [NIFTY 200 constituent list](https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-200) and save it as `ind_nifty200list.csv`. Record its observation date. The private research archive contains the original constituent snapshot and frozen data.
+
+## Reproduction
+
+Run from the project directory with new or empty output directories:
 
 ```bash
 python 01_fetch_and_clean.py --constituents-csv ind_nifty200list.csv --outdir data --workers 2 --attempts 3
@@ -18,44 +37,37 @@ python 02_backtest.py --accept-reviewed-audit
 python 03_robustness.py
 ```
 
-**Checkpoint between commands 1 and 2:** inspect `data/data_audit.json`. Status `review_required` (exit code 2) means prices exist but flagged issues need review, not a clean acquisition. The acceptance flag is an explicit research decision to proceed with disclosed source limitations; do not use it blindly. A failed download/run must not be treated as evidence. The downloader uses resumable per-symbol checkpoints in `.download_cache/`; a retry must use an empty output directory. For a wholly new acquisition, choose a new cache directory with `--cache-dir` rather than combining checkpoints from different retrieval vintages. The downloaded vintage can change as Yahoo revises historical series. Use the private frozen `data/` files instead of rerunning acquisition to reproduce the exact reported estimates, and run steps 2 and 3 with a new `results/` directory.
+Inspect `data/data_audit.json` after acquisition. Exit code 2 (`review_required`) indicates unresolved data-quality flags; use `--accept-reviewed-audit` only after reviewing the disclosures. A failed acquisition is not a valid dataset. Resumable downloads use `.download_cache/`; for a fresh retrieval vintage, choose a new `--cache-dir`.
 
-If you have an official NIFTY 500 total-return index daily CSV, pass `--benchmark-tri-csv path/to/tri.csv` in step 1. That constitutes a different research vintage; recompute all metrics and do not reuse this manuscript's numbers.
+To reproduce the reported numbers exactly, use the frozen `data/` files from the private archive and run stages 2–3 with a new `results/` directory. Fresh Yahoo Finance downloads may yield a different vintage. You may supply an official NIFTY 500 total-return benchmark with `--benchmark-tri-csv path/to/tri.csv`; this changes the analysis and requires a new manuscript review.
 
-## Methods
+## Methodology
 
-- Daily acquisition: 2015-01-01 through 2026-12-18 inclusive; final complete calendar month November 2026. Vendor adjusted closes use the installed yfinance auto-adjust transformation, independently checked against `auto_adjust=True`; reported volume is not filled.
-- Five-session causal price forward fill, adjacent-observed return flags above 40% absolute, no silent deletion or invented adjustment. The supplementary `data_quality_review.csv` records contextual review of the frozen flags.
-- Liquidity proxy: 60-session median vendor close times volume at least INR 50,000,000. Momentum is `prices_m.shift(1).pct_change(12, fill_method=None)`. Rank ties alphabetically; form at month-end and use `w_exec = w_target.shift(1)` for the next monthly return.
-- Baseline equal-weight top quintile; long-short +100% winners and -100% losers; volatility-scaled score; inverse-volatility weighted top quintile; buffer enters top 10%, retains existing members through top 40% (top 25% hold, 25–40% neutral), exits otherwise, equal-weights each target.
-- Costs: 0, 10, 25, 50, 75 and 100 bps per unit one-way turnover (half L1 target-weight change). Zero risk-free rate, zero cash return, no drift correction or terminal liquidation. Newey–West three-lag Bartlett HAC. No missing held-return imputation.
-- Regime classification is ex post and descriptive. Nonconsecutive selected months have no path-dependent CAGR/drawdown or HAC statistic.
+- **Period:** Daily observations from 1 January 2015 through 18 December 2026; monthly analysis excludes incomplete December 2026. Adjusted prices use the installed yfinance auto-adjust transformation; volume is not imputed.
+- **Cleaning:** Causal forward fill of at most five observed sessions; flag adjacent observed daily returns exceeding 40% in absolute value without automatic repair. The private archive includes `data_quality_review.csv`.
+- **Liquidity:** A 60-session median of vendor close multiplied by reported volume, at least INR 50 million (5 crore), with 60 valid observations.
+- **Momentum and timing:** `prices_m.shift(1).pct_change(12, fill_method=None)`; alphabetical tie-breaks; portfolio weights formed at month-end and applied to the following monthly return with `w_target.shift(1)`.
+- **Portfolios:** Equal-weight top quintile; hypothetical +100% winners/−100% losers; volatility-scaled score; inverse-volatility top quintile; membership buffer (enter top 10%, retain through top 40%, exit otherwise).
+- **Costs:** 0, 10, 25, 50, 75, and 100 bps per unit one-way target-to-target turnover (half L1 weight change). Zero risk-free rate and cash return; no drift correction or terminal liquidation. Newey–West inference uses three Bartlett lags. Missing held returns are not imputed.
+- **Regimes:** Ex-post descriptive categories; nonconsecutive selected months have no path-dependent CAGR, drawdown, or HAC statistic.
 
-## Outputs
+## Outputs and verification
 
-`data/`: adjusted and vendor-close daily panels, volume, traded-value proxy, benchmark, monthly prices and returns, exact constituent snapshot, and hashed audit. `results/`: numbered table CSVs, numbered 300-DPI figures, break-even costs, target and execution weights, monthly gross/net returns, event attribution, and hashes.
+`data/` contains adjusted and vendor-close panels, volume, benchmark, monthly prices and returns, the constituent snapshot, and the hashed acquisition audit. `results/` contains Tables 1–3, Figures 1–3 (300 DPI), portfolio weights, monthly returns, cost and break-even results, event attribution, and audit manifests.
 
-Optional frozen-edition manuscript and numerical reconciliation (requires the exact frozen data and results; PDF fonts are bundled with Matplotlib):
+For the exact frozen edition only:
 
 ```bash
 python 04_build_paper.py
 python 05_audit.py
 ```
 
-The manuscript builder uses exact CSV data for its numerical claims and builds two draft passes, Markdown and PDF. It refuses a different Stage 1 audit or a changed result CSV, so a new universe, TRI or research vintage cannot accidentally inherit the frozen paper’s data-specific prose. The audit independently checks hashes, monthly price sampling, liquidity eligibility, momentum ranks, buffer membership, weights, timing, attribution, cost debits, performance statistics, table cells, break-even roots, structural requirements and PDF readability. If using alternate directory names, pass `--data-dir`, `--results-dir`, and `--paper-dir` to scripts 04 and 05 (script 03 instead uses `--out-dir` for the results path).
+The manuscript builder rejects a different Stage 1 vintage or changed result CSVs before writing the frozen-edition paper. It produces Markdown, PDF, and audit metadata; pass `--save-draft-sections` if intermediate section drafts are needed. Correspondence details can be supplied privately with `--author-email`, `--author-phone`, or the corresponding `MOMENTUM_AUTHOR_EMAIL` and `MOMENTUM_AUTHOR_PHONE` environment variables.
 
-The paper credits Sparsh Kumar in the title block and PDF author metadata. For a correspondence-ready private edition, supply the author's contact details with `--author-email` and `--author-phone`, or set `MOMENTUM_AUTHOR_EMAIL` and `MOMENTUM_AUTHOR_PHONE` before running script 04. These personal contact details are deliberately not hard-coded in the repository.
+The numerical audit independently checks monthly sampling, liquidity eligibility, momentum ranks, buffer membership, weights, execution lag, returns, turnover, cost debits, performance statistics, and manuscript table cells. Scripts 01 and 02 include offline software tests via `--self-test`. Stage 3 verifies input lineage before writing outputs. Flagged-event attribution is a whole-month weighted contribution; repeated flags on the same security/month must not be summed as separate effects.
 
-Stage 3 verifies the full Stage 1/2 lineage **before** writing robustness outputs. Event attribution reports the **whole-month** weighted contribution for each flagged event; multiple flags on the same security/month repeat that contribution and must not be summed as distinct return effects.
+## Limitations and data policy
 
-## Recheck and regression results
+The contemporary constituent snapshot introduces survivorship and membership look-ahead bias despite lagged execution. The default NIFTY 500 benchmark is a price index, not a total-return index. Corporate-action discontinuities and differences between fresh vendor prices and frozen prices require external reconciliation. The traded-value proxy is not exchange-verified. Modeled transaction costs are assumptions; hypothetical short positions omit borrow and financing fees. Numerical reproducibility does not establish economic accuracy.
 
-The frozen data were reused rather than overwritten. A Stage 1 rerun from all 200 retained symbol checkpoints reproduces every original Parquet panel exactly; its fresh independent Yahoo spot-check disagrees with the cached vintage and remains flagged for review. Do not treat this as evidence that live vendor prices are immutable. Scripts 01 and 02 pass their offline software self-tests; a fresh Stage 2/3 computation regenerates all three tables and break-even costs byte-for-byte, and the independent audit passes 1,912 numerical and structural checks. The manuscript figures, abstract and table values remain unchanged. The strengthened audit does not validate disputed corporate-action economic returns or resolve the historical universe bias.
-
-If a different dataset yields a strategy active before the common launch date, Stage 2 now stops rather than silently omitting earlier positions and transaction costs. Establish a common launch/reset convention before analysing such a vintage.
-
-## Limitations and distribution
-
-The freeze uses present-day constituents, hence survivor and membership look-ahead bias persists even with causal execution weights. The default benchmark is a price index, not TRI. Corporate-action return discontinuities remain unresolved; the numerical audit does not validate economic shareholder returns. Cost scenarios are assumptions, not actual charges. The hypothetical long-short excludes borrow and financing; the proxy is not separately verified NSE traded value. See the manuscript and red-team report. Reconcile these issues before describing results as unbiased or executable.
-
-Do not publish vendor price/volume files, the constituent snapshot, or unpublished manuscript without reviewing data-distribution rights and author preferences. The Git-ready source bundle intentionally excludes raw data and manuscript. Keep the private frozen archive securely for exact reproduction.
+The source repository intentionally excludes downloaded vendor data, the constituent snapshot, unpublished manuscript, and generated outputs. Retain the private frozen archive for exact replication and review data-distribution rights before sharing.

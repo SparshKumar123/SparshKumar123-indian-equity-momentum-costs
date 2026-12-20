@@ -244,7 +244,7 @@ report={"status":"numerical_reconciliation_passed","checks_passed":len(checks),"
 3. **Benchmark:** replace the price-only benchmark with official NIFTY 500 TRI and rerun all three stages before comparative total-return claims.
 4. **Corporate actions:** reconcile every flagged observation against authoritative exchange/company data; reconstruct demerged entitlements and validate the suspected adjustment-date discontinuity. Retain the stated exploratory disclaimer until these are resolved.
 5. **Costs:** the round-trip scenario grid uses target-to-target half-L1 turnover, not realized trade notional. Replace the liquidity proxy with independently observed traded value, incorporate drift-aware turnover, historical tariffs, spread/impact, and borrow/financing if claiming implementability. Thresholds outside the scenario grid are model roots only.
-6. **Presentation:** all three tables and figures have numbered captions and in-text references; six equations are numbered. Abstract meets the requested length. All plots carry 300-DPI metadata. Manually confirm the IIMA working-paper revision date and author affiliations before submission.
+6. **Presentation:** all three tables and figures have numbered captions and in-text references; six equations are numbered. Abstract meets the 200–250-word limit. All plots carry 300-DPI metadata. Manually confirm the IIMA working-paper revision date and author affiliations before submission.
 7. **Remaining publication limitations:** zero risk-free rate, no out-of-sample test, no multifactor alpha, and unadjusted multiple comparisons. The draft is unpublished, exploratory, and not a verified unbiased trading result.
 """,encoding="utf-8")
 print(f"PASS: {len(checks)} independent checks; {len(pdf.pages)} PDF pages.")
